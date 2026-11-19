@@ -45,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-landmarks", action="store_true", help="hide the hand skeleton")
     parser.add_argument("--dry-run", action="store_true", help="never move the real pointer")
     parser.add_argument("--debug", action="store_true", help="print tracking statistics every 2s")
+    parser.add_argument("--model", choices=["lite", "full"], default=None, help="MediaPipe model size (default lite)")
+    parser.add_argument("--inference-width", type=int, default=None, help="downscale frames to this width before inference")
     parser.add_argument("--no-failsafe", action="store_true", help="disable the corner failsafe")
     parser.add_argument("--list-presets", action="store_true", help="print the presets and exit")
     return parser
@@ -61,6 +63,8 @@ def config_from_args(args: argparse.Namespace, base: Config | None = None) -> Co
         "draw_landmarks": False if args.no_landmarks else None,
         "dry_run": True if args.dry_run else None,
         "debug": True if args.debug else None,
+        "model_complexity": 1 if args.model == "full" else (0 if args.model == "lite" else None),
+        "inference_width": args.inference_width,
         "failsafe": False if args.no_failsafe else None,
     }
     config = config.with_overrides(**overrides)
@@ -90,6 +94,7 @@ def run(config: Config) -> int:
     fist_frames = 0
     curl_sum = 0.0
     scroll_at_report = 0
+    empty_frames = 0
     coaster = HandCoaster(config.coast_ms)
     report_at = time.perf_counter() + 2.0
     stats_line: str | None = None
@@ -101,8 +106,14 @@ def run(config: Config) -> int:
         while True:
             frame, hand, raw = tracker.read()
             if frame is None:
-                print("error: the camera stopped returning frames")
-                return 3
+                # A threaded grabber can briefly starve; only a long drought is fatal.
+                empty_frames += 1
+                if empty_frames > 120:
+                    print("error: the camera stopped returning frames")
+                    return 3
+                time.sleep(0.004)
+                continue
+            empty_frames = 0
 
             now_ms = time.perf_counter() * 1000.0
             hand, coasted = coaster.update(hand, now_ms)
@@ -153,7 +164,8 @@ def run(config: Config) -> int:
                 print(
                     f"stats hand={seen:5.1f}% fist={fist_pct:5.1f}% curl={curl:4.2f} "
                     f"scroll={scrolls:3d} coast={coasted_pct:5.1f}% outside_box={outside:5.1f}% "
-                    f"fps={fps:5.1f} deadband={pipeline.deadband.threshold:.2f} pos={position}"
+                    f"fps={fps:5.1f} age={tracker.frame_age_ms:4.0f}ms "
+                    f"deadband={pipeline.deadband.threshold:.2f} pos={position}"
                 )
                 frames = hand_frames = outside_frames = coast_frames = fist_frames = 0
                 curl_sum = 0.0

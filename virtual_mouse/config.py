@@ -23,6 +23,8 @@ class Config:
     min_tracking_confidence: float = 0.45
     smooth_landmarks: bool = True
     coast_ms: float = 250.0             # reuse the last landmarks through short dropouts
+    capture_thread: bool = True         # drain the camera on a thread, keep only the newest frame
+    stale_frame_ms: float = 400.0       # ignore a buffered frame older than this
     mirror: bool = True
     target_fps: int = 60
 

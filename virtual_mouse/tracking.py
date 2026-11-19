@@ -4,9 +4,12 @@ Heavy imports (`cv2`, `mediapipe`) are confined to this module so the rest of
 the project can be imported, unit-tested and simulated on a machine with no
 camera and no GUI stack.
 
-Camera switching is lazy: the first time you press `c` the tracker releases the
-current device, probes the available indices once, caches them, and reopens on
-the next one. Probing up front would add seconds to every start-up.
+Two things make the live loop responsive:
+
+* a grabber thread drains the camera into a one-slot buffer, so the inference
+  loop always sees the *newest* frame instead of a growing queue of old ones;
+* camera switching is lazy — the first `c` press probes the available indices
+  once and caches them.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import time
 from typing import Any
 
 from .cameras import next_camera
+from .capture import FrameGrabber, LatestFrame
 from .config import Config
 from .gestures import HandFrame
 
@@ -46,18 +50,18 @@ class HandTracker:
         self.cv2, self.mp = _import_stack()
         self.mp_hands = self.mp.solutions.hands
         self.draw_utils = self.mp.solutions.drawing_utils
-
         self.hands = self._make_hands(config)
 
         self._backend = self.cv2.CAP_DSHOW if sys.platform.startswith("win") else 0
         self.capture: Any | None = None
+        self.buffer = LatestFrame()
+        self.grabber: FrameGrabber | None = None
         self.index = config.camera_index
         self.available: list[int] = []
         self.notice: tuple[str, float] | None = None
+        self.frame_age_ms = 0.0
 
         if not self.open_camera(self.index):
-            # The requested index may not exist; look for any working camera
-            # before giving up, so a laptop with an external camera still runs.
             found = self.detect_cameras()
             if not found or not self.open_camera(found[0]):
                 raise TrackerUnavailable(
@@ -68,11 +72,7 @@ class HandTracker:
 
     # ------------------------------------------------------------------
     def _make_hands(self, config: Config):
-        """Build the MediaPipe Hands graph with only the keywords this build supports.
-
-        `smooth_landmarks` exists in some mediapipe releases and not others;
-        passing it blindly crashed the app on 0.10.21. Feature-detect instead.
-        """
+        """Build the MediaPipe Hands graph with only the keywords this build supports."""
         kwargs = {
             "static_image_mode": False,
             "max_num_hands": config.max_num_hands,
@@ -105,7 +105,6 @@ class HandTracker:
         capture.set(self.cv2.CAP_PROP_FPS, self.config.target_fps)
         capture.set(self.cv2.CAP_PROP_BUFFERSIZE, 1)
 
-        # A device that opens but delivers no frame is not a usable camera.
         ok, frame = capture.read()
         if not ok or frame is None:
             capture.release()
@@ -114,9 +113,17 @@ class HandTracker:
         self.capture = capture
         self.index = index
         self.config = self.config.with_overrides(camera_index=index)
+        if self.config.capture_thread:
+            self.buffer.clear()
+            self.grabber = FrameGrabber(capture, self.buffer)
+            self.grabber.start()
         return True
 
     def release_camera(self) -> None:
+        if self.grabber is not None:
+            self.grabber.stop()
+            self.grabber = None
+        self.buffer.clear()
         if self.capture is not None:
             try:
                 self.capture.release()
@@ -125,7 +132,6 @@ class HandTracker:
 
     # ------------------------------------------------------------------
     def detect_cameras(self, max_index: int = MAX_PROBED_INDEX) -> list[int]:
-        """Probe indices once and cache the ones that actually deliver frames."""
         found: list[int] = []
         for index in range(max_index + 1):
             try:
@@ -141,14 +147,11 @@ class HandTracker:
         return found
 
     def cycle_camera(self) -> int | None:
-        """Switch to the next working camera. Returns the new index or None."""
         if not self.available:
-            # Probing needs exclusive access, so let go of the current device.
             current = self.index
             self.release_camera()
             self.detect_cameras()
             if current not in self.available:
-                # fall back to the camera we had, if it still works
                 if self.open_camera(current):
                     self.notice = (f"only camera {current} found", time.perf_counter())
                     return None
@@ -167,7 +170,6 @@ class HandTracker:
             self.notice = (f"camera {target}", time.perf_counter())
             return target
 
-        # The next index is busy or gone: drop it from the cache and retry once.
         self.available = [i for i in self.available if i != target]
         if not self.open_camera(self.index):
             self.open_camera(self.available[0] if self.available else 0)
@@ -184,21 +186,27 @@ class HandTracker:
         return text
 
     # ------------------------------------------------------------------
-    def read(self) -> tuple[Any, HandFrame | None, Any | None]:
-        """Return (frame, hand, raw landmarks) for one frame."""
-        cv2 = self.cv2
+    def _next_frame(self) -> Any | None:
+        if self.config.capture_thread and self.grabber is not None:
+            frame, age = self.buffer.get(self.config.stale_frame_ms)
+            self.frame_age_ms = age
+            return frame
         if self.capture is None:
-            return None, None, None
-
+            return None
         ok, frame = self.capture.read()
-        if not ok or frame is None:
+        self.frame_age_ms = 0.0
+        return frame if ok else None
+
+    def read(self) -> tuple[Any, HandFrame | None, Any | None]:
+        """Return (frame, hand, raw landmarks). Frame may be None on a starving camera."""
+        cv2 = self.cv2
+        frame = self._next_frame()
+        if frame is None:
             return None, None, None
 
         if self.config.mirror:
             frame = cv2.flip(frame, 1)
 
-        # Downscale for inference: MediaPipe is much faster at 640 wide and
-        # landmark coordinates are normalized, so nothing is lost.
         height, width = frame.shape[:2]
         scale = min(1.0, self.config.inference_width / max(width, 1))
         if scale < 1.0:

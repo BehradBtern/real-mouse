@@ -76,6 +76,22 @@ list is cached. The status panel always shows the camera in use (`cam1`).
 - **relative** - the cursor moves by hand delta × `relative_gain`, like an air trackpad.
   Steadier on noisy webcams and unlimited reach: `--mode relative --gain 2.2`.
 
+## Performance
+
+The camera is drained by a grabber thread into a one-slot buffer, so inference
+always works on the newest frame instead of a queue of stale ones. Measured on
+this machine (640x480, one hand, `--debug`):
+
+| model | fps | frame age |
+| --- | --- | --- |
+| `--model lite` (default) | 43-45 | 13-59 ms |
+| `--model full` | 32-34 | 29-59 ms |
+
+`--inference-width 480` shaves ~3% off inference time (`14.8 -> 14.4 ms`); 640 is
+kept by default because landmark precision at a distance matters more than 3%.
+The threaded capture alone took the loop from 30 fps to 44 fps and cut the frame
+age from a full buffer to single-digit milliseconds.
+
 ## Tuning
 
 Everything lives in `virtual_mouse/config.py` and can be overridden from the CLI.
@@ -104,7 +120,7 @@ The presets (`precise`, `balanced`, `fast`) are just bundles of these numbers.
 No camera needed for either of these.
 
 ```bash
-python scripts/test.py          # 71 unit + pipeline tests, stdlib only
+python scripts/test.py          # 77 unit + pipeline tests, stdlib only
 python scripts/simulate.py --json docs/simulation.json --svg docs/simulation-path.svg
 ```
 
@@ -145,7 +161,7 @@ test_fist_enters_scroll_and_suppresses_clicks ... ok
 test_hand_loss_never_leaves_the_button_down   ... ok
 ```
 
-71 tests in total; `scripts/test.py` exits non-zero on the first failure.
+77 tests in total; `scripts/test.py` exits non-zero on the first failure.
 
 ## Layout
 
@@ -153,6 +169,7 @@ test_hand_loss_never_leaves_the_button_down   ... ok
 virtual_mouse/
   config.py     every tunable constant
   cameras.py    which camera comes next (pure, testable)
+  capture.py    grabber thread + latest-frame buffer
   filters.py    One-Euro, Schmitt trigger, deadband, sub-pixel accumulator
   gestures.py   landmark → gesture state machine
   mapping.py    absolute / relative mapping, edge curve, clamping
@@ -162,7 +179,7 @@ virtual_mouse/
   hud.py        on-camera overlay
   app.py        loop, CLI, hotkeys
 scripts/        run.py · test.py · simulate.py
-tests/          71 tests, no hardware required
+tests/          77 tests, no hardware required
 docs/           simulation.json (add --svg to generate the path plot)
 ```
 
