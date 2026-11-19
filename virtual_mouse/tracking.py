@@ -130,6 +130,22 @@ class HandTracker:
             finally:
                 self.capture = None
 
+    def recover(self) -> bool:
+        """Reopen the current camera after a stall.
+
+        Webcam drivers occasionally stop delivering frames without closing the
+        handle; a long-running tool must not die because of that.
+        """
+        index = self.index
+        try:
+            if self.open_camera(index):
+                self.notice = (f"camera {index} recovered", time.perf_counter())
+                return True
+        except Exception:
+            pass
+        self.notice = (f"camera {index} stalled", time.perf_counter())
+        return False
+
     # ------------------------------------------------------------------
     def detect_cameras(self, max_index: int = MAX_PROBED_INDEX) -> list[int]:
         found: list[int] = []

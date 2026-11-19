@@ -106,9 +106,16 @@ def run(config: Config) -> int:
         while True:
             frame, hand, raw = tracker.read()
             if frame is None:
-                # A threaded grabber can briefly starve; only a long drought is fatal.
+                # A threaded grabber can starve if the driver stalls. Recover
+                # instead of dying: reopen the camera, and only give up after
+                # a long, repeated failure.
                 empty_frames += 1
-                if empty_frames > 120:
+                if empty_frames == 120:
+                    print("warning: no frames for ~2s, reopening the camera")
+                    tracker.recover()
+                elif empty_frames and empty_frames % 600 == 0:
+                    tracker.recover()
+                if empty_frames > 1800:
                     print("error: the camera stopped returning frames")
                     return 3
                 time.sleep(0.004)
