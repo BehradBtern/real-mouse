@@ -61,12 +61,13 @@ class FrameGrabber(threading.Thread):
         super().__init__(name=name, daemon=True)
         self._capture = capture
         self._buffer = buffer
-        self._stop = threading.Event()
+        # NOTE: not `_stop` — threading.Thread owns that name and join() calls it.
+        self._halt = threading.Event()
         self.reads = 0
         self.failures = 0
 
     def run(self) -> None:  # pragma: no cover - exercised live, not in unit tests
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             try:
                 ok, frame = self._capture.read()
             except Exception:
@@ -81,5 +82,5 @@ class FrameGrabber(threading.Thread):
                 time.sleep(0.005)
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
         self.join(timeout=1.0)

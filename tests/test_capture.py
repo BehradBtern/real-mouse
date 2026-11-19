@@ -5,7 +5,35 @@ from __future__ import annotations
 import time
 import unittest
 
-from virtual_mouse.capture import LatestFrame
+from virtual_mouse.capture import FrameGrabber, LatestFrame
+
+
+class FakeCapture:
+    """Mimics cv2.VideoCapture: read() returns (True, frame)."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def read(self):
+        self.reads += 1
+        return True, f"frame-{self.reads}"
+
+
+class TestFrameGrabber(unittest.TestCase):
+    def test_grabber_feeds_the_buffer_and_stops_cleanly(self) -> None:
+        # regression: `_stop` used to shadow threading.Thread._stop() and killed
+        # the thread on its first exit, which starved the app's camera.
+        capture = FakeCapture()
+        buffer = LatestFrame()
+        grabber = FrameGrabber(capture, buffer)
+        grabber.start()
+        time.sleep(0.05)
+        grabber.stop()
+
+        self.assertFalse(grabber.is_alive())
+        self.assertGreater(buffer.written, 0)
+        frame, _ = buffer.get(max_age_ms=5000)
+        self.assertIsNotNone(frame)
 
 
 class TestLatestFrame(unittest.TestCase):
