@@ -33,11 +33,14 @@ class TrackerUnavailable(RuntimeError):
 
 def _import_stack():
     try:
-        import cv2  # noqa: PLC0415
+        # mediapipe first: on Windows its extension module loads its own
+        # opencv_world DLL, and importing cv2 before it can make that fail in a
+        # frozen build.
         import mediapipe as mp  # noqa: PLC0415
+        import cv2  # noqa: PLC0415
     except Exception as exc:  # pragma: no cover - import environment specific
         raise TrackerUnavailable(
-            "The vision stack is not installed.\n"
+            "The vision stack could not be loaded.\n"
             "  python -m pip install -r requirements.txt\n"
             f"  (original error: {exc})"
         ) from exc
