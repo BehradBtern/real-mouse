@@ -42,6 +42,24 @@ Run without touching the real pointer (safe demo):
 python scripts/run.py --dry-run
 ```
 
+## Run as an .exe (Windows)
+
+`RealMouse.exe` in the project root is a 6 MB launcher: double-click it, or pass flags:
+
+```powershell
+.\RealMouse.exe
+.\RealMouse.exe --list-cameras
+.\RealMouse.exe --model full --debug
+```
+
+It starts `scripts/run.py` with the installed Python 3.10 environment (the one that has
+mediapipe). Rebuild it with `powershell -File scripts\build_exe.ps1`.
+
+There is deliberately no fully bundled single-file build: PyInstaller cannot initialise
+MediaPipe's native module on Windows (`DLL load failed while importing
+_framework_bindings`), and that reproduces with a three-line probe program. A bundled
+build weighs ~310 MB and does not start, so the launcher is the honest artifact.
+
 ## Gestures
 
 | Gesture | Action |
