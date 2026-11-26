@@ -42,6 +42,10 @@ Run without touching the real pointer (safe demo):
 python scripts/run.py --dry-run
 ```
 
+Settings persist between runs in `%USERPROFILE%\.real_mouse.json` — camera, deadband,
+preset curve. Command-line flags still win over the saved values, and `--exit-after N`
+stops cleanly after N seconds (handy for scripting or a quick smoke test).
+
 ## Run as an .exe (Windows)
 
 `RealMouse.exe` in the project root is a 6 MB launcher: double-click it, or pass flags:
@@ -138,7 +142,7 @@ The presets (`precise`, `balanced`, `fast`) are just bundles of these numbers.
 No camera needed for either of these.
 
 ```bash
-python scripts/test.py          # 77 unit + pipeline tests, stdlib only
+python scripts/test.py          # 89 unit + pipeline tests, stdlib only
 python scripts/simulate.py --json docs/simulation.json --svg docs/simulation-path.svg
 ```
 
@@ -179,7 +183,7 @@ test_fist_enters_scroll_and_suppresses_clicks ... ok
 test_hand_loss_never_leaves_the_button_down   ... ok
 ```
 
-77 tests in total; `scripts/test.py` exits non-zero on the first failure.
+89 tests in total; `scripts/test.py` exits non-zero on the first failure.
 
 ## Layout
 
@@ -197,7 +201,7 @@ virtual_mouse/
   hud.py        on-camera overlay
   app.py        loop, CLI, hotkeys
 scripts/        run.py · test.py · simulate.py
-tests/          77 tests, no hardware required
+tests/          89 tests, no hardware required
 docs/           simulation.json (add --svg to generate the path plot)
 ```
 

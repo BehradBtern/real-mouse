@@ -17,6 +17,7 @@ from . import hud
 from .config import Config
 from .gestures import HandCoaster
 from .pipeline import Pipeline, make_smoother
+from .profile import config_overrides_from, load_profile, save_profile, snapshot_for_save
 from .tracking import HandTracker, TrackerUnavailable
 
 
@@ -49,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--inference-width", type=int, default=None, help="downscale frames to this width before inference")
     parser.add_argument("--no-failsafe", action="store_true", help="disable the corner failsafe")
     parser.add_argument("--list-presets", action="store_true", help="print the presets and exit")
+    parser.add_argument("--exit-after", type=float, default=None, help="stop cleanly after N seconds (scripting/QA)")
     return parser
 
 
@@ -63,6 +65,7 @@ def config_from_args(args: argparse.Namespace, base: Config | None = None) -> Co
         "draw_landmarks": False if args.no_landmarks else None,
         "dry_run": True if args.dry_run else None,
         "debug": True if args.debug else None,
+        "exit_after": args.exit_after,
         "model_complexity": 1 if args.model == "full" else (0 if args.model == "lite" else None),
         "inference_width": args.inference_width,
         "failsafe": False if args.no_failsafe else None,
@@ -99,11 +102,15 @@ def run(config: Config) -> int:
     report_at = time.perf_counter() + 2.0
     stats_line: str | None = None
 
-    print("virtual-mouse running — press q in the preview to quit")
+    print("virtual-mouse running - press q in the preview to quit")
     print(f"  mode={config.mode}  region={config.region}  smoothing={config.min_cutoff}/{config.beta}")
+    started_at = time.perf_counter()
 
     try:
         while True:
+            if config.exit_after and time.perf_counter() - started_at >= config.exit_after:
+                print("stopping: --exit-after reached")
+                break
             frame, hand, raw = tracker.read()
             if frame is None:
                 # A threaded grabber can starve if the driver stalls. Recover
@@ -192,7 +199,7 @@ def run(config: Config) -> int:
                     notice=tracker.active_notice(),
                     stats=stats_line,
                 )
-                tracker.cv2.imshow("Real Mouse — virtual pointer", frame)
+                tracker.cv2.imshow("Real Mouse - virtual pointer", frame)
 
                 key = tracker.cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
@@ -241,11 +248,16 @@ def run(config: Config) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        # Keep the settings that took effort to find: camera, deadband, preset.
+        try:
+            save_profile(snapshot_for_save(config, pipeline.deadband.threshold))
+        except Exception:
+            pass
         pipeline.mouse.close()
         tracker.close()
 
     print(
-        f"stopped — moves={pipeline.mouse.moves} clicks={pipeline.mouse.clicks} "
+        f"stopped - moves={pipeline.mouse.moves} clicks={pipeline.mouse.clicks} "
         f"scroll={pipeline.mouse.scroll_notches}"
     )
     return 0
@@ -273,7 +285,10 @@ def main(argv: list[str] | None = None) -> int:
         print("cameras:", ", ".join(str(i) for i in found) if found else "none")
         return 0
 
-    return run(config_from_args(args))
+    # Saved settings fill the gaps; anything given on the command line wins.
+    saved = config_overrides_from(load_profile())
+    base = Config().with_overrides(**saved)
+    return run(config_from_args(args, base))
 
 
 if __name__ == "__main__":  # pragma: no cover

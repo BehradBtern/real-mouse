@@ -77,6 +77,7 @@ class Config:
     show_preview: bool = True
     draw_landmarks: bool = True
     debug: bool = False                # print detection / clamp statistics every 2s
+    exit_after: float = 0.0             # >0 = stop cleanly after N seconds (scripting/QA)
     dry_run: bool = False               # never touch the real pointer (tests/demo)
     failsafe: bool = True
 
