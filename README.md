@@ -64,6 +64,19 @@ MediaPipe's native module on Windows (`DLL load failed while importing
 _framework_bindings`), and that reproduces with a three-line probe program. A bundled
 build weighs ~310 MB and does not start, so the launcher is the honest artifact.
 
+## Calibrate it to your hand
+
+```bash
+python scripts/run.py --calibrate
+```
+
+Three prompts — open hand, fist, pinch, 8 seconds total. The thresholds come from your
+own geometry: `fist_ratio` is placed midway between your widest-fist reading and your
+tightest open hand, `pinch_press` just above your tightest pinch, `pinch_release`
+halfway to your relaxed hand. They are written to the profile and used on every later
+start. If it cannot see enough of your hand it says so and keeps the previous values
+rather than saving a bad guess.
+
 ## Gestures
 
 | Gesture | Action |
@@ -142,7 +155,7 @@ The presets (`precise`, `balanced`, `fast`) are just bundles of these numbers.
 No camera needed for either of these.
 
 ```bash
-python scripts/test.py          # 89 unit + pipeline tests, stdlib only
+python scripts/test.py          # 97 unit + pipeline tests, stdlib only
 python scripts/simulate.py --json docs/simulation.json --svg docs/simulation-path.svg
 ```
 
@@ -183,7 +196,7 @@ test_fist_enters_scroll_and_suppresses_clicks ... ok
 test_hand_loss_never_leaves_the_button_down   ... ok
 ```
 
-89 tests in total; `scripts/test.py` exits non-zero on the first failure.
+97 tests in total; `scripts/test.py` exits non-zero on the first failure.
 
 ## Layout
 
@@ -201,7 +214,7 @@ virtual_mouse/
   hud.py        on-camera overlay
   app.py        loop, CLI, hotkeys
 scripts/        run.py · test.py · simulate.py
-tests/          89 tests, no hardware required
+tests/          97 tests, no hardware required
 docs/           simulation.json (add --svg to generate the path plot)
 ```
 

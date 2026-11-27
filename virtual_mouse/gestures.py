@@ -43,6 +43,13 @@ FIST_RATIO = 1.55  # fingertip-to-wrist distance / hand scale below which a fing
 FIST_LOOSE = 1.95  # a fourth fingertip this close is "partially curled": MediaPipe lost it behind the palm
 
 
+def set_fist_ratio(value: float) -> float:
+    """Override the fist threshold at runtime (used by calibration)."""
+    global FIST_RATIO
+    FIST_RATIO = max(1.05, min(1.95, float(value)))
+    return FIST_RATIO
+
+
 class Gesture(str, Enum):
     IDLE = "idle"
     MOVE = "move"

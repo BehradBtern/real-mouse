@@ -14,8 +14,9 @@ import time
 from dataclasses import replace
 
 from . import hud
+from .calibration import derive_thresholds
 from .config import Config
-from .gestures import HandCoaster
+from .gestures import HandCoaster, set_fist_ratio
 from .pipeline import Pipeline, make_smoother
 from .profile import config_overrides_from, load_profile, save_profile, snapshot_for_save
 from .tracking import HandTracker, TrackerUnavailable
@@ -50,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--inference-width", type=int, default=None, help="downscale frames to this width before inference")
     parser.add_argument("--no-failsafe", action="store_true", help="disable the corner failsafe")
     parser.add_argument("--list-presets", action="store_true", help="print the presets and exit")
+    parser.add_argument("--calibrate", action="store_true", help="measure your open hand, fist and pinch, then save the thresholds")
     parser.add_argument("--exit-after", type=float, default=None, help="stop cleanly after N seconds (scripting/QA)")
     return parser
 
@@ -263,6 +265,97 @@ def run(config: Config) -> int:
     return 0
 
 
+def calibrate(config: Config) -> int:
+    """Guided three-pose calibration. Returns a process exit code."""
+    try:
+        tracker = HandTracker(config)
+    except TrackerUnavailable as exc:
+        print(f"error: {exc}")
+        return 2
+
+    cv2 = tracker.cv2
+    open_curls: list[float] = []
+    fist_curls: list[float] = []
+    open_pinches: list[float] = []
+    pinch_pinches: list[float] = []
+
+    steps = (
+        ("OPEN your hand - palm to the camera", 3.0, "open"),
+        ("CLOSE your fist and hold it", 3.0, "fist"),
+        ("PINCH index and thumb together", 2.5, "pinch"),
+    )
+
+    print("calibration - follow the prompt in the preview window (q to abort)")
+    try:
+        for title, duration, phase in steps:
+            start = time.perf_counter()
+            while True:
+                frame, hand, raw = tracker.read()
+                if frame is None:
+                    continue
+
+                elapsed = time.perf_counter() - start
+                remaining = max(0.0, duration - elapsed)
+
+                height, width = frame.shape[:2]
+                cv2.rectangle(frame, (0, 0), (width, 54), (28, 24, 20), -1)
+                cv2.putText(frame, title, (16, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (240, 236, 228), 1, cv2.LINE_AA)
+                cv2.putText(
+                    frame,
+                    f"{remaining:4.1f}s   phase {phase}",
+                    (16, 44),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.4,
+                    (150, 144, 136),
+                    1,
+                    cv2.LINE_AA,
+                )
+                progress = min(1.0, elapsed / duration)
+                cv2.rectangle(frame, (0, height - 4), (int(width * progress), height), (168, 70, 28), -1)
+
+                tracker.annotate(frame, raw)
+                cv2.imshow("Real Mouse - calibration", frame)
+                key = cv2.waitKey(1) & 0xFF
+                if key in (ord("q"), 27):
+                    print("calibration aborted")
+                    return 1
+
+                if hand is not None:
+                    mean_curl = sum(hand.curl_profile()) / 4.0
+                    if phase == "open":
+                        open_curls.append(mean_curl)
+                        open_pinches.append(hand.pinch())
+                    elif phase == "fist":
+                        fist_curls.append(mean_curl)
+                    else:
+                        pinch_pinches.append(hand.pinch())
+
+                if elapsed >= duration:
+                    break
+    finally:
+        tracker.close()
+
+    result = derive_thresholds(open_curls, fist_curls, open_pinches, pinch_pinches)
+    print(
+        f"samples: open={len(open_curls)} fist={len(fist_curls)} pinch={len(pinch_pinches)} "
+        f"gap={result.gap}"
+    )
+
+    if not result.ok:
+        print(f"calibration failed: {result.reason}")
+        print("keep the previous thresholds; try again with better light and your whole hand in view")
+        return 1
+
+    save_profile(result.as_profile())
+    set_fist_ratio(result.fist_ratio)
+    print(
+        f"saved: fist_ratio={result.fist_ratio:.2f} "
+        f"pinch_press={result.pinch_press:.2f} pinch_release={result.pinch_release:.2f}"
+    )
+    print("these are applied automatically on the next start")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -286,9 +379,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Saved settings fill the gaps; anything given on the command line wins.
-    saved = config_overrides_from(load_profile())
-    base = Config().with_overrides(**saved)
-    return run(config_from_args(args, base))
+    saved = load_profile()
+    if "fist_ratio" in saved:
+        set_fist_ratio(saved["fist_ratio"])
+    base = Config().with_overrides(**config_overrides_from(saved))
+    config = config_from_args(args, base)
+
+    if args.calibrate:
+        return calibrate(config)
+    return run(config)
 
 
 if __name__ == "__main__":  # pragma: no cover

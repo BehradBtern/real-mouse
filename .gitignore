@@ -5,8 +5,10 @@ venv/
 .pytest_cache/
 build/
 dist/
+dist-nuitka/
 *.spec
 *.log
 .DS_Store
 Thumbs.db
+RealMouse.exe
 

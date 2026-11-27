@@ -25,7 +25,12 @@ PROFILE_TO_CONFIG = {
     "model": "model_complexity",
     "min_cutoff": "min_cutoff",
     "beta": "beta",
+    "pinch_press": "pinch_press",
+    "pinch_release": "pinch_release",
 }
+
+# Keys that are not Config fields but still belong to the saved profile
+EXTRA_KEYS = {"fist_ratio"}
 
 # Config field -> profile key, for saving
 CONFIG_TO_PROFILE = {v: k for k, v in PROFILE_TO_CONFIG.items()}
@@ -49,7 +54,7 @@ def load_profile(path: Path | None = None) -> dict[str, Any]:
         return {}
 
     clean: dict[str, Any] = {}
-    for key in PROFILE_TO_CONFIG:
+    for key in list(PROFILE_TO_CONFIG) + sorted(EXTRA_KEYS):
         if key in data and isinstance(data[key], (int, float, str)):
             clean[key] = data[key]
     return clean
@@ -60,7 +65,7 @@ def save_profile(updates: dict[str, Any], path: Path | None = None) -> dict[str,
     target = path or profile_path()
     merged = load_profile(target)
     for key, value in updates.items():
-        if key in PROFILE_TO_CONFIG and isinstance(value, (int, float, str)):
+        if (key in PROFILE_TO_CONFIG or key in EXTRA_KEYS) and isinstance(value, (int, float, str)):
             merged[key] = value
     try:
         target.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8")
