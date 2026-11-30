@@ -59,10 +59,19 @@ stops cleanly after N seconds (handy for scripting or a quick smoke test).
 It starts `scripts/run.py` with the installed Python 3.10 environment (the one that has
 mediapipe). Rebuild it with `powershell -File scripts\build_exe.ps1`.
 
-There is deliberately no fully bundled single-file build: PyInstaller cannot initialise
-MediaPipe's native module on Windows (`DLL load failed while importing
-_framework_bindings`), and that reproduces with a three-line probe program. A bundled
-build weighs ~310 MB and does not start, so the launcher is the honest artifact.
+There is deliberately no fully bundled single-file build, and the reasons are measured
+rather than assumed:
+
+* **PyInstaller** cannot initialise MediaPipe's native module on Windows —
+  `DLL load failed while importing _framework_bindings` — and that reproduces with a
+  three-line probe, so it is the bundler, not this code. The bundle weighs ~310 MB and
+  does not start.
+* **Nuitka 4.4** gets further but dies in its C backend against MSVC 2019:
+  `MetaPathBasedLoaderResourceReader.c: error C2086: _kw_list_get_data redefinition`.
+* **Nuitka 2.4** rejects `/` inside `--include-data-dir` on Windows (use backslashes);
+  that combination is the remaining candidate for a true standalone build.
+
+The launcher is the honest artifact until one of those produces a binary that starts.
 
 ## Calibrate it to your hand
 
