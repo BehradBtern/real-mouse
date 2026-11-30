@@ -48,31 +48,45 @@ stops cleanly after N seconds (handy for scripting or a quick smoke test).
 
 ## Run as an .exe (Windows)
 
-`RealMouse.exe` in the project root is a 6 MB launcher: double-click it, or pass flags:
+Two artifacts, for two situations.
+
+**1. Standalone build — no Python needed** (`dist\RealMouse\RealMouse.exe`, 343 MB):
 
 ```powershell
-.\RealMouse.exe
-.\RealMouse.exe --list-cameras
+dist\RealMouse\RealMouse.exe
+dist\RealMouse\RealMouse.exe --calibrate
+```
+
+Verified on this machine: `--list-cameras` reports the devices and a live session runs
+at **56 fps** with a 3 ms frame age. `RealMouse-standalone-win64.zip` (138 MB) sits in
+the project root for copying to another machine.
+
+**2. Launcher — 6 MB, uses the installed environment** (`RealMouse.exe` in the root):
+
+```powershell
 .\RealMouse.exe --model full --debug
 ```
 
-It starts `scripts/run.py` with the installed Python 3.10 environment (the one that has
-mediapipe). Rebuild it with `powershell -File scripts\build_exe.ps1`.
+### Why the standalone build looks the way it does
 
-There is deliberately no fully bundled single-file build, and the reasons are measured
-rather than assumed:
+PyInstaller cannot initialise MediaPipe's extension module when it is packed inside the
+archive: `DLL load failed while importing _framework_bindings`. That reproduces with a
+three-line probe program, so it is the packaging, not this code. The fix is to freeze the
+app *without* MediaPipe and ship MediaPipe as a normal `vendor` directory; the `.pyd`
+then loads from a real folder with `opencv_world3410.dll` beside it, exactly like a
+site-packages install.
 
-* **PyInstaller** cannot initialise MediaPipe's native module on Windows —
-  `DLL load failed while importing _framework_bindings` — and that reproduces with a
-  three-line probe, so it is the bundler, not this code. The bundle weighs ~310 MB and
-  does not start.
-* **Nuitka 4.4** gets further but dies in its C backend against MSVC 2019:
-  `MetaPathBasedLoaderResourceReader.c: error C2086: _kw_list_get_data redefinition`.
-* **Nuitka 2.4** rejects `/` inside `--include-data-dir` on Windows (use backslashes);
-  that combination is the remaining candidate for a true standalone build.
+Nuitka was tried as an alternative and failed twice: 4.4 trips a C-backend bug against
+MSVC 2019 (`error C2086: _kw_list_get_data redefinition`) and 2.4 rejects `/` inside
+`--include-data-dir` on Windows.
 
-The launcher is the honest artifact until one of those produces a binary that starts.
+Rebuild everything with:
 
+```powershell
+powershell -File scripts\build_exe.ps1
+```
+
+The script freezes, vendors the dependencies, smoke-tests `--list-cameras`, and zips.
 ## Calibrate it to your hand
 
 ```bash
