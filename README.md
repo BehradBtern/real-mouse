@@ -48,45 +48,39 @@ stops cleanly after N seconds (handy for scripting or a quick smoke test).
 
 ## Run as an .exe (Windows)
 
-Two artifacts, for two situations.
-
-**1. Standalone build — no Python needed** (`dist\RealMouse\RealMouse.exe`, 343 MB):
-
-```powershell
-dist\RealMouse\RealMouse.exe
-dist\RealMouse\RealMouse.exe --calibrate
-```
-
-Verified on this machine: `--list-cameras` reports the devices and a live session runs
-at **56 fps** with a 3 ms frame age. `RealMouse-standalone-win64.zip` (138 MB) sits in
-the project root for copying to another machine.
-
-**2. Launcher — 6 MB, uses the installed environment** (`RealMouse.exe` in the root):
+**One file, no Python installed — `RealMouse-portable.exe` (143 MB).** Copy it anywhere,
+double-click it, or pass flags:
 
 ```powershell
-.\RealMouse.exe --model full --debug
+.\RealMouse-portable.exe
+.\RealMouse-portable.exe --calibrate
+.\RealMouse-portable.exe --list-cameras
 ```
 
-### Why the standalone build looks the way it does
+First launch unpacks to `%LOCALAPPDATA%\RealMouse\app` (~20 s, one time); every later
+launch starts in ~1.5 s. Verified on this machine: `--list-cameras` returns
+`cameras: 0, 2`, and a live run holds 43-56 fps with a 10-31 ms frame age.
 
-PyInstaller cannot initialise MediaPipe's extension module when it is packed inside the
-archive: `DLL load failed while importing _framework_bindings`. That reproduces with a
-three-line probe program, so it is the packaging, not this code. The fix is to freeze the
-app *without* MediaPipe and ship MediaPipe as a normal `vendor` directory; the `.pyd`
-then loads from a real folder with `opencv_world3410.dll` beside it, exactly like a
-site-packages install.
+**Or the 6 MB launcher** — `RealMouse.exe` in the project root — which starts
+`scripts/run.py` with an installed Python 3.10. Faster to rebuild; needs the environment.
+
+### Why the single file is a bootstrapper
+
+A one-file PyInstaller build cannot carry MediaPipe: `_framework_bindings.pyd` fails
+with "DLL initialization routine failed" both when packed inside the archive *and* when
+extracted to a temp folder. The **folder** build works, because the `.pyd` then sits in a
+real directory with `opencv_world3410.dll` beside it.
+
+So the build is two stages (`scripts\build_exe.ps1`):
+
+1. freeze the folder build with `--exclude-module mediapipe`, then copy MediaPipe and its
+   pure-python dependencies into `_internal\vendor`;
+2. zip that folder, embed the zip in a small bootstrapper, and ship the result as one exe.
 
 Nuitka was tried as an alternative and failed twice: 4.4 trips a C-backend bug against
 MSVC 2019 (`error C2086: _kw_list_get_data redefinition`) and 2.4 rejects `/` inside
 `--include-data-dir` on Windows.
 
-Rebuild everything with:
-
-```powershell
-powershell -File scripts\build_exe.ps1
-```
-
-The script freezes, vendors the dependencies, smoke-tests `--list-cameras`, and zips.
 ## Calibrate it to your hand
 
 ```bash

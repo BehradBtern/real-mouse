@@ -8,7 +8,10 @@ dist/
 dist-nuitka/
 *.spec
 *.log
+vendor_src/
+packaging/RealMouse-portable.zip
 RealMouse.exe
+RealMouse-portable.exe
 RealMouse-standalone-win64.zip
 .DS_Store
 Thumbs.db
